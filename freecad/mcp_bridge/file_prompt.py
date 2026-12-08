@@ -144,55 +144,34 @@ def _refresh_button():
     show_toggle_state()
 
 
-def _qtest():
-    """Qt's QTest, or None where it can't be imported.
-
-    FreeCAD's PySide wrapper has no QtTest module, so this imports
-    PySide6 directly. The Windows bundles of FreeCAD 1.1 and 26.3 ship
-    it. The fallback is there because the Linux and macOS bundles
-    aren't checked yet.
-    """
-    try:
-        from PySide6.QtTest import QTest
-    except ImportError:
-        return None
-    return QTest
-
-
-def _release_held_mouse() -> None:
-    """Free the mouse from any widget that holds it.
+def _wait_for_release() -> None:
+    """Wait until no widget holds the mouse and no button is down.
 
     FreeCAD's overlay panels grab the mouse for a drag that starts on a
-    transparent panel. A modal dialog that opens while that grab is
-    held never gets the mouse, and the 3D view goes on following the
-    drag (#81). A button release sent through Qt's input path ends the
-    drag as if the user had let go, so FreeCAD drops its grab and the
-    view stops. A grab still held after that is released directly.
+    transparent panel. A modal dialog that opens during that drag never
+    gets the mouse, and the 3D view goes on following it (#81). Waiting
+    lets the user's own release reach FreeCAD first, so the drag ends
+    as usual. The wait is a nested event loop, as the dialog's own is,
+    so FreeCAD stays responsive while it lasts.
     """
-    import FreeCADGui as Gui
-    from PySide.QtCore import Qt
-    from PySide.QtGui import QCursor
+    from PySide.QtCore import QEventLoop, Qt, QTimer
     from PySide.QtWidgets import QApplication, QWidget
 
-    if QWidget.mouseGrabber() is None:
+    def held():
+        return (
+            QWidget.mouseGrabber() is not None
+            or QApplication.mouseButtons() != Qt.MouseButton.NoButton
+        )
+
+    if not held():
         return
-    qtest = _qtest()
-    if qtest is not None:
-        window = Gui.getMainWindow().windowHandle()
-        pos = window.mapFromGlobal(QCursor.pos())
-        held = QApplication.mouseButtons()
-        for button in (
-            Qt.MouseButton.LeftButton,
-            Qt.MouseButton.RightButton,
-            Qt.MouseButton.MiddleButton,
-        ):
-            if held & button:
-                qtest.mouseRelease(
-                    window, button, QApplication.keyboardModifiers(), pos
-                )
-    grabber = QWidget.mouseGrabber()
-    if grabber is not None:
-        grabber.releaseMouse()
+    loop = QEventLoop()
+    timer = QTimer()
+    timer.setInterval(100)
+    timer.timeout.connect(lambda: None if held() else loop.quit())
+    timer.start()
+    loop.exec()
+    timer.stop()
 
 
 def _ask_run(path, code: str) -> str:
@@ -206,7 +185,7 @@ def _ask_run(path, code: str) -> str:
         QVBoxLayout,
     )
 
-    _release_held_mouse()
+    _wait_for_release()
     dialog = QDialog(Gui.getMainWindow())
     if path:
         dialog.setObjectName(FILE_DIALOG)

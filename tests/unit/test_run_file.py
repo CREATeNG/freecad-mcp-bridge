@@ -113,22 +113,24 @@ class DecideTests(unittest.TestCase):
 
 
 class HeldMouseTests(unittest.TestCase):
-    """The run dialog frees a held mouse before it opens (#81)."""
+    """The run dialog waits for a held mouse to be let go (#81)."""
 
-    LEFT, RIGHT, MIDDLE = 1, 2, 4
+    MIDDLE = 4
 
-    def _ask_run_with(self, grabbed, held=0, ends_grab=True, qtest=True):
+    def _ask_run_with(self, states):
         """Show the run dialog with Qt stubbed. Return what happened.
 
-        `grabbed` says whether a widget holds the mouse, `held` which
-        buttons Qt reports down, and `ends_grab` whether a QTest
-        release makes the holder let go, as FreeCAD's panel does.
-        `qtest` False makes PySide6.QtTest fail to import.
+        `states` is the mouse as each check sees it, a list of
+        (grabbed, buttons) pairs. The last pair holds once the list
+        runs out. Each poll of the wait's timer moves to the next pair.
         """
         from freecad.mcp_bridge import file_prompt
 
         events = []
-        grab = {"widget": None}
+        seen = {"i": 0}
+
+        def now():
+            return states[min(seen["i"], len(states) - 1)]
 
         class Stub:
             def __init__(self, *_args, **_kwargs):
@@ -147,40 +149,60 @@ class HeldMouseTests(unittest.TestCase):
             def exec(self):
                 events.append("exec")
 
-        class Grabber:
-            def releaseMouse(self):
-                events.append("releaseMouse")
-                grab["widget"] = None
-
-        if grabbed:
-            grab["widget"] = Grabber()
-
         class QWidget:
             @staticmethod
             def mouseGrabber():
-                return grab["widget"]
+                return object() if now()[0] else None
 
         class QApplication:
             @staticmethod
             def mouseButtons():
-                return held
+                return now()[1]
 
-            @staticmethod
-            def keyboardModifiers():
-                return 0
+        class Signal:
+            def __init__(self):
+                self.slots = []
 
-        class QTest:
-            @staticmethod
-            def mouseRelease(window, button, _modifiers, pos):
-                events.append(("qtest release", window, button, pos))
-                if ends_grab:
-                    grab["widget"] = None
+            def connect(self, slot):
+                self.slots.append(slot)
 
-        class Window:
-            def mapFromGlobal(self, pos):
-                return ("local", pos)
+        timers = []
 
-        window = Window()
+        class QTimer:
+            def __init__(self):
+                self.timeout = Signal()
+                self.interval = None
+                timers.append(self)
+
+            def setInterval(self, ms):
+                self.interval = ms
+
+            def start(self):
+                pass
+
+            def stop(self):
+                pass
+
+        class QEventLoop:
+            def __init__(self):
+                self.running = False
+
+            def quit(self):
+                self.running = False
+
+            def exec(self):
+                events.append("wait")
+                self.running = True
+                while self.running:
+                    seen["i"] += 1
+                    events.append("poll")
+                    for timer in timers:
+                        for slot in timer.timeout.slots:
+                            slot()
+                    if seen["i"] > 50:
+                        raise AssertionError("the wait never ended")
+                events.append("released")
+
         widgets = types.ModuleType("PySide.QtWidgets")
         widgets.QDialog = Dialog
         widgets.QWidget = QWidget
@@ -195,21 +217,14 @@ class HeldMouseTests(unittest.TestCase):
             setattr(widgets, name, Stub)
         gui_mod = types.ModuleType("PySide.QtGui")
         gui_mod.QIcon = Stub
-        gui_mod.QCursor = types.SimpleNamespace(pos=lambda: "cursor")
         core = types.ModuleType("PySide.QtCore")
         core.Qt = types.SimpleNamespace(
-            MouseButton=types.SimpleNamespace(
-                LeftButton=self.LEFT,
-                RightButton=self.RIGHT,
-                MiddleButton=self.MIDDLE,
-            )
+            MouseButton=types.SimpleNamespace(NoButton=0)
         )
-        qtest_mod = types.ModuleType("PySide6.QtTest")
-        qtest_mod.QTest = QTest
+        core.QEventLoop = QEventLoop
+        core.QTimer = QTimer
         fc_gui = types.ModuleType("FreeCADGui")
-        fc_gui.getMainWindow = lambda: types.SimpleNamespace(
-            windowHandle=lambda: window
-        )
+        fc_gui.getMainWindow = lambda: None
         with mock.patch.dict(
             sys.modules,
             {
@@ -217,63 +232,46 @@ class HeldMouseTests(unittest.TestCase):
                 "PySide.QtWidgets": widgets,
                 "PySide.QtGui": gui_mod,
                 "PySide.QtCore": core,
-                "PySide6.QtTest": qtest_mod if qtest else None,
                 "FreeCADGui": fc_gui,
             },
         ):
             choice = file_prompt._ask_run(None, "print(1)")
-        return events, choice, window
+        return events, choice, timers
 
-    def test_a_held_button_is_released_through_qt_before_the_dialog(self):
-        """A held middle button gets one QTest release at the cursor,
-        on the main window. When that ends the grab, releaseMouse isn't
-        needed, and the dialog still answers Don't run."""
-        events, choice, window = self._ask_run_with(
-            grabbed=True, held=self.MIDDLE
-        )
-        self.assertEqual(
-            events,
-            [
-                ("qtest release", window, self.MIDDLE, ("local", "cursor")),
-                "dialog",
-                "exec",
-            ],
-        )
-        self.assertEqual(choice, "Don't run")
-
-    def test_a_grab_left_after_the_release_is_released_directly(self):
-        """If the holder keeps the mouse after the QTest release, it
-        releases it once, before the dialog is built."""
-        events, _choice, window = self._ask_run_with(
-            grabbed=True, held=self.LEFT | self.MIDDLE, ends_grab=False
-        )
-        self.assertEqual(
-            events,
-            [
-                ("qtest release", window, self.LEFT, ("local", "cursor")),
-                ("qtest release", window, self.MIDDLE, ("local", "cursor")),
-                "releaseMouse",
-                "dialog",
-                "exec",
-            ],
-        )
-
-    def test_nothing_is_sent_when_no_widget_holds_the_mouse(self):
-        """With no grab, the dialog opens as before, even with a button
-        down."""
-        events, choice, _window = self._ask_run_with(
-            grabbed=False, held=self.MIDDLE
-        )
+    def test_nothing_waits_when_the_mouse_is_free(self):
+        """With no grab and no button down, the dialog opens at once."""
+        events, choice, timers = self._ask_run_with([(False, 0)])
         self.assertEqual(events, ["dialog", "exec"])
+        self.assertEqual(timers, [])
         self.assertEqual(choice, "Don't run")
 
-    def test_without_qttest_the_grab_is_still_released(self):
-        """Where PySide6.QtTest can't be imported, the QTest step is
-        skipped and the grab is released directly."""
-        events, _choice, _window = self._ask_run_with(
-            grabbed=True, held=self.MIDDLE, qtest=False
+    def test_the_dialog_opens_only_after_the_release(self):
+        """While a drag holds the mouse, the dialog waits in an event
+        loop polled every 100 ms, and opens once the user lets go."""
+        events, choice, timers = self._ask_run_with(
+            [(True, self.MIDDLE), (True, self.MIDDLE), (False, 0)]
         )
-        self.assertEqual(events, ["releaseMouse", "dialog", "exec"])
+        self.assertEqual(
+            events, ["wait", "poll", "poll", "released", "dialog", "exec"]
+        )
+        self.assertEqual([t.interval for t in timers], [100])
+        self.assertEqual(choice, "Don't run")
+
+    def test_the_wait_ends_only_when_grab_and_buttons_are_both_clear(self):
+        """A button still down without a grab, or a grab without a
+        button, keeps the dialog waiting."""
+        events, _choice, _timers = self._ask_run_with(
+            [
+                (True, self.MIDDLE),
+                (False, self.MIDDLE),
+                (True, 0),
+                (False, 0),
+            ]
+        )
+        self.assertEqual(
+            events,
+            ["wait", "poll", "poll", "poll", "released", "dialog", "exec"],
+        )
 
 
 class FileRequestTests(unittest.TestCase):
