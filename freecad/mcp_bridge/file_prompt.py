@@ -144,6 +144,36 @@ def _refresh_button():
     show_toggle_state()
 
 
+def _wait_for_release() -> None:
+    """Wait until no widget holds the mouse and no button is down.
+
+    FreeCAD's overlay panels grab the mouse for a drag that starts on a
+    transparent panel. A modal dialog that opens during that drag never
+    gets the mouse, and the 3D view goes on following it (#81). Waiting
+    lets the user's own release reach FreeCAD first, so the drag ends
+    as usual. The wait is a nested event loop, as the dialog's own is,
+    so FreeCAD stays responsive while it lasts.
+    """
+    from PySide.QtCore import QEventLoop, Qt, QTimer
+    from PySide.QtWidgets import QApplication, QWidget
+
+    def held():
+        return (
+            QWidget.mouseGrabber() is not None
+            or QApplication.mouseButtons() != Qt.MouseButton.NoButton
+        )
+
+    if not held():
+        return
+    loop = QEventLoop()
+    timer = QTimer()
+    timer.setInterval(100)
+    timer.timeout.connect(lambda: None if held() else loop.quit())
+    timer.start()
+    loop.exec()
+    timer.stop()
+
+
 def _ask_run(path, code: str) -> str:
     import FreeCADGui as Gui
     from PySide.QtWidgets import (
@@ -155,6 +185,7 @@ def _ask_run(path, code: str) -> str:
         QVBoxLayout,
     )
 
+    _wait_for_release()
     dialog = QDialog(Gui.getMainWindow())
     if path:
         dialog.setObjectName(FILE_DIALOG)
