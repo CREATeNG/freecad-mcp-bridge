@@ -112,6 +112,80 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(switched, [True])
 
 
+class HeldMouseTests(unittest.TestCase):
+    """The run dialog frees a held mouse before it opens (#81)."""
+
+    def _ask_run_with(self, grabber):
+        """Show the run dialog with Qt stubbed. Return what happened."""
+        from freecad.mcp_bridge import file_prompt
+
+        events = []
+
+        class Stub:
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+            def __call__(self, *_args, **_kwargs):
+                return Stub()
+
+            def __getattr__(self, _name):
+                return Stub()
+
+        class Dialog(Stub):
+            def __init__(self, *_args, **_kwargs):
+                events.append("dialog")
+
+            def exec(self):
+                events.append("exec")
+
+        class QWidget:
+            @staticmethod
+            def mouseGrabber():
+                return grabber
+
+        widgets = types.ModuleType("PySide.QtWidgets")
+        widgets.QDialog = Dialog
+        widgets.QWidget = QWidget
+        for name in (
+            "QHBoxLayout",
+            "QLabel",
+            "QPlainTextEdit",
+            "QPushButton",
+            "QVBoxLayout",
+        ):
+            setattr(widgets, name, Stub)
+        gui_mod = types.ModuleType("PySide.QtGui")
+        gui_mod.QIcon = Stub
+        fc_gui = types.ModuleType("FreeCADGui")
+        fc_gui.getMainWindow = lambda: None
+        with mock.patch.dict(
+            sys.modules,
+            {
+                "PySide": types.ModuleType("PySide"),
+                "PySide.QtWidgets": widgets,
+                "PySide.QtGui": gui_mod,
+                "FreeCADGui": fc_gui,
+            },
+        ):
+            if grabber is not None:
+                grabber.releaseMouse = lambda: events.append("release")
+            choice = file_prompt._ask_run(None, "print(1)")
+        return events, choice
+
+    def test_a_held_mouse_is_released_once_before_the_dialog(self):
+        """A widget holding the mouse releases it once, before the
+        dialog is built, and the dialog still answers Don't run."""
+        events, choice = self._ask_run_with(types.SimpleNamespace())
+        self.assertEqual(events, ["release", "dialog", "exec"])
+        self.assertEqual(choice, "Don't run")
+
+    def test_nothing_is_released_when_no_widget_holds_the_mouse(self):
+        """With no grab, the dialog opens as before."""
+        events, choice = self._ask_run_with(None)
+        self.assertEqual(events, ["dialog", "exec"])
+        self.assertEqual(choice, "Don't run")
+
+
 class FileRequestTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

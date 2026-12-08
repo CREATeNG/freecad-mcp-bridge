@@ -144,6 +144,20 @@ def _refresh_button():
     show_toggle_state()
 
 
+def _release_held_mouse() -> None:
+    """Free the mouse from any widget that holds it.
+
+    FreeCAD's overlay panels grab the mouse for a drag that starts on a
+    transparent panel. A modal dialog that opens while that grab is
+    held never gets the mouse (#81).
+    """
+    from PySide.QtWidgets import QWidget
+
+    grabber = QWidget.mouseGrabber()
+    if grabber is not None:
+        grabber.releaseMouse()
+
+
 def _ask_run(path, code: str) -> str:
     import FreeCADGui as Gui
     from PySide.QtWidgets import (
@@ -155,6 +169,7 @@ def _ask_run(path, code: str) -> str:
         QVBoxLayout,
     )
 
+    _release_held_mouse()
     dialog = QDialog(Gui.getMainWindow())
     if path:
         dialog.setObjectName(FILE_DIALOG)
