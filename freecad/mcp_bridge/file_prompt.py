@@ -144,15 +144,52 @@ def _refresh_button():
     show_toggle_state()
 
 
+def _qtest():
+    """Qt's QTest, or None where it can't be imported.
+
+    FreeCAD's PySide wrapper has no QtTest module, so this imports
+    PySide6 directly. The Windows bundles of FreeCAD 1.1 and 26.3 ship
+    it. The fallback is there because the Linux and macOS bundles
+    aren't checked yet.
+    """
+    try:
+        from PySide6.QtTest import QTest
+    except ImportError:
+        return None
+    return QTest
+
+
 def _release_held_mouse() -> None:
     """Free the mouse from any widget that holds it.
 
     FreeCAD's overlay panels grab the mouse for a drag that starts on a
     transparent panel. A modal dialog that opens while that grab is
-    held never gets the mouse (#81).
+    held never gets the mouse, and the 3D view goes on following the
+    drag (#81). A button release sent through Qt's input path ends the
+    drag as if the user had let go, so FreeCAD drops its grab and the
+    view stops. A grab still held after that is released directly.
     """
-    from PySide.QtWidgets import QWidget
+    import FreeCADGui as Gui
+    from PySide.QtCore import Qt
+    from PySide.QtGui import QCursor
+    from PySide.QtWidgets import QApplication, QWidget
 
+    if QWidget.mouseGrabber() is None:
+        return
+    qtest = _qtest()
+    if qtest is not None:
+        window = Gui.getMainWindow().windowHandle()
+        pos = window.mapFromGlobal(QCursor.pos())
+        held = QApplication.mouseButtons()
+        for button in (
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.RightButton,
+            Qt.MouseButton.MiddleButton,
+        ):
+            if held & button:
+                qtest.mouseRelease(
+                    window, button, QApplication.keyboardModifiers(), pos
+                )
     grabber = QWidget.mouseGrabber()
     if grabber is not None:
         grabber.releaseMouse()
