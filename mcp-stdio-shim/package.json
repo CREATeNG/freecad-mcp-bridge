@@ -1,6 +1,6 @@
 {
   "name": "freecad-mcp-bridge-shim",
-  "version": "0.1.30",
+  "version": "0.1.31",
   "description": "Claude Desktop stdio<->HTTP shim for the MCP Bridge addon. Zero dependencies.",
   "private": true,
   "bin": {

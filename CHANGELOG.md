@@ -1,3 +1,28 @@
+## 0.1.31
+
+**What's new since 0.1.30**
+
+### The MCP Bridge addon
+
+- **Fixed: the "Run this code?" dialog could stop taking mouse input.**
+  With FreeCAD's transparent overlay panels over the 3D view, a drag
+  through a panel that was still going when the dialog opened left the
+  dialog unable to take a click, and the view kept rotating. The dialog
+  now waits until the mouse is let go, and then opens as usual. This
+  also fixes a milder case without overlays, where the view went on
+  rotating after a dialog that had opened during a drag. Thanks to
+  @robozb for the report (#81).
+- **The notes in the Preferences' Addresses group grow to fit their
+  text,** where a wrapped note was cut to one line.
+- **package.xml names an author,** Christopher Plewright, beside the
+  maintainer.
+
+### The Claude Desktop extension
+
+- Unchanged.
+
+Built by a team: @zewpo and the AI agents Claude (Anthropic) and Grok (xAI).
+
 ## 0.1.30
 
 **What's new since 0.1.29**
