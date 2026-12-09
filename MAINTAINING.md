@@ -308,7 +308,7 @@ not release.
 
 How **this repo's maintainers** update the **`freecad-mcp-bridge`** listing on the FreeCAD Addon Index. **FreeCAD Addon Index maintainers** (the [FreeCAD/Addons](https://github.com/FreeCAD/Addons) team) review and merge changes to [`Data/Index.json`](https://github.com/FreeCAD/Addons/blob/master/Data/Index.json) on FreeCAD/Addons (not in this repository), a different maintainer role.
 
-Guides: [Updating](https://freecad.github.io/Addon-Academy/Guides/Maintaining/Updating), [FreeCAD Addon Index Qualities](https://www.freecad.org/dev/academy/topics/addons-index/).
+Guides: [Updating](https://www.freecad.org/dev/academy/guides/updates/), [FreeCAD Addon Index Qualities](https://www.freecad.org/dev/academy/topics/addons-index/).
 
 The entry lists `git_ref` **`release`** with `zip_url` `https://github.com/CREATeNG/freecad-mcp-bridge/archive/refs/heads/release.zip`. It changes only if the branch name does; releases need no Index PR.
 
