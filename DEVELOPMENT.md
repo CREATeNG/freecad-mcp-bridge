@@ -9,7 +9,7 @@ Developer tips and guidelines for coding and local testing.
 | **Running tests locally or in CI** | [TESTING.md](TESTING.md) |
 | **Developers** | This document |
 
-For general guidelines on FreeCAD addon development setup (such as cloning, symlinking, or copying files into FreeCAD's versioned `Mod/` directory), please refer to the [FreeCAD Addon Academy](https://freecad.github.io/Addon-Academy/).
+For general guidelines on FreeCAD addon development setup (such as cloning, symlinking, or copying files into FreeCAD's versioned `Mod/` directory), please refer to the [FreeCAD Addon Academy](https://www.freecad.org/dev/academy/).
 
 This is a small addon. Start with `http_server.py` and `executor.py` to see the request lifecycle. For the architecture and its rationale, see [design/addon-hosted-mcp-server.md](design/addon-hosted-mcp-server.md); for a walkthrough of how execution behaves, [design/job-lifecycle.md](design/job-lifecycle.md).
 
@@ -108,7 +108,7 @@ To run it locally for testing:
 ## 3. Python import guidelines
 
 ### Qt/PySide version compatibility
-Inside FreeCAD, all GUI and core Qt bindings are exposed via a built-in `PySide` namespace wrapper. Standard addon development guidelines recommend always importing Qt modules from this unified wrapper (e.g., `from PySide.QtCore import ...`) rather than explicitly targeting `PySide6`. Importing `PySide6` directly can conflict with FreeCAD's internally managed Qt namespace. See the [FreeCAD Addon Academy Qt/PySide guide](https://freecad.github.io/Addon-Academy/Guides/Code/Qt).
+Inside FreeCAD, all GUI and core Qt bindings are exposed via a built-in `PySide` namespace wrapper. Standard addon development guidelines recommend always importing Qt modules from this unified wrapper (e.g., `from PySide.QtCore import ...`) rather than explicitly targeting `PySide6`. Importing `PySide6` directly can conflict with FreeCAD's internally managed Qt namespace. See the [FreeCAD Addon Academy Qt/PySide guide](https://www.freecad.org/dev/academy/guides/qt/).
 
 ### Environment separation & import isolation
 Python code meant to run outside FreeCAD (such as `send_cmd.py`) must not depend on the `FreeCAD`, `FreeCADGui`, or `PySide` modules.
